@@ -53,5 +53,30 @@ def test_broken_yaml(tmp_path):
 def test_bundled_examples_load():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "examples"
-    for f in root.iterdir():
+    for f in [*root.glob("*.yaml"), *root.glob("*.json")]:
         assert load_script(f).scenes
+
+
+def test_scene_image_resolved_relative_to_script(tmp_path):
+    (tmp_path / "p.jpg").write_bytes(b"x")
+    s = parse_script({"title": "t", "scenes": [{"text": "あ。", "image": "p.jpg", "motion": "pan-left", "transition": "slideup"}]},
+                     base_dir=tmp_path)
+    sc = s.scenes[0]
+    assert sc.image == tmp_path / "p.jpg" and sc.motion == "pan-left" and sc.transition == "slideup"
+
+
+def test_scene_without_image_uses_gradient():
+    s = parse_script({"title": "t", "scenes": [{"text": "あ。"}]})
+    assert s.scenes[0].image is None and s.scenes[0].motion is None
+
+
+def test_missing_image_file_is_reported(tmp_path):
+    with pytest.raises(ScriptError, match="写真が見つかりません"):
+        parse_script({"title": "t", "scenes": [{"text": "あ。", "image": "nai.jpg"}]}, base_dir=tmp_path)
+
+
+def test_unknown_motion_and_transition_are_rejected():
+    with pytest.raises(ScriptError, match="motion"):
+        parse_script({"title": "t", "scenes": [{"text": "あ。", "motion": "spin"}]})
+    with pytest.raises(ScriptError, match="transition"):
+        parse_script({"title": "t", "scenes": [{"text": "あ。", "transition": "boom"}]})

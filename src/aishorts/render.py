@@ -98,6 +98,78 @@ def _centered(d: ImageDraw.ImageDraw, y: int, line: str, font, fill, stroke=0, s
     return font.size
 
 
+BG_SCALE = 2  # Ken Burns 用の背景は 2 倍の大きさで作る(動きがカクつかないように)
+DARKEN = 0.30  # 写真を少し暗くして字幕を読みやすくする(0〜1)
+
+
+def cover(img: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """縦横比を保ったまま、全体を覆うように拡大して中央を切り出す。"""
+    tw, th = size
+    s = max(tw / img.width, th / img.height)
+    img = img.resize((max(tw, round(img.width * s)), max(th, round(img.height * s))), Image.LANCZOS)
+    left, top = (img.width - tw) // 2, (img.height - th) // 2
+    return img.crop((left, top, left + tw, top + th))
+
+
+def background_image(scene: int, photo: Path | None = None, scale: int = 1) -> Image.Image:
+    """場面の背景(RGB)。photo があれば写真、なければグラデーション。"""
+    size = (W * scale, H * scale)
+    if photo is not None:
+        return cover(Image.open(photo).convert("RGB"), size)
+    g = background(scene).convert("RGB")
+    return g if scale == 1 else g.resize(size, Image.LANCZOS)
+
+
+def _caption_layout(caption: str, font_path: Path | None):
+    f_cap = load_font(84, 900, font_path)
+    lines = wrap(caption, f_cap, W - 180)
+    line_h = 124
+    return f_cap, lines, line_h, 960 - len(lines) * line_h // 2
+
+
+def render_caption_overlay(caption: str, font_path: Path | None = None) -> Image.Image:
+    """字幕(暗い帯つき)だけの透明な画像。動画では ffmpeg がこれをフェード・スライドさせて重ねる。"""
+    f_cap, lines, line_h, cy = _caption_layout(caption, font_path)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(img).rounded_rectangle(
+        [40, cy - 50, W - 40, cy + len(lines) * line_h + 30], radius=48, fill=(0, 0, 0, 110))
+    d = ImageDraw.Draw(img)
+    y = cy
+    for ln in lines:
+        _centered(d, y, ln, f_cap, (255, 255, 255, 255), stroke=6, stroke_fill=(20, 20, 40, 255))
+        y += line_h
+    return img
+
+
+def render_base_overlay(video_title: str, credit: str | None, font_path: Path | None = None) -> Image.Image:
+    """動画の最初から最後まで出ている部分(進行バーの土台・タイトル・クレジット)。"""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([60, 70, W - 60, 82], radius=6, fill=(255, 255, 255, 80))
+    f_small = load_font(40, 500, font_path)
+    y = 120
+    for ln in wrap(video_title, f_small, W - 160)[:2]:
+        _centered(d, y, ln, f_small, (255, 255, 255, 220))
+        y += 56
+    if credit:
+        _centered(d, H - 200, credit, load_font(38, 500, font_path), (255, 255, 255, 230))
+    return img
+
+
+def render_scene_card(scene: int, scene_count: int, scene_title: str, font_path: Path | None = None) -> Image.Image:
+    """場面の見出し(ピル)と「n / 全体」。場面が変わるたびに出す。"""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    if scene_title:
+        f_pill = load_font(56, 800, font_path)
+        tw = d.textlength(scene_title, font=f_pill)
+        x0 = (W - tw) / 2 - 44
+        d.rounded_rectangle([x0, 330, x0 + tw + 88, 330 + 110], radius=55, fill=(255, 255, 255, 235))
+        d.text((x0 + 44, 330 + 20), scene_title, font=f_pill, fill=PALETTES[scene % len(PALETTES)][0])
+        _centered(d, H - 130, f"{scene + 1} / {scene_count}", load_font(40, 500, font_path), (255, 255, 255, 200))
+    return img
+
+
 def render_frame(
     *,
     scene: int,
@@ -109,50 +181,20 @@ def render_frame(
     credit: str | None,
     font_path: Path | None = None,
     bg_cache: dict[int, Image.Image] | None = None,
+    photo: Path | None = None,
 ) -> Image.Image:
-    bg = (bg_cache or {}).get(scene) or background(scene)
-    if bg_cache is not None:
-        bg_cache[scene] = bg
-    # 半透明の図形は別レイヤーに描いて重ねる(RGBA に直接描くと透過にならないため)
-    f_cap = load_font(84, 900, font_path)
-    lines = wrap(caption, f_cap, W - 180)
-    line_h = 124
-    cy = 960 - len(lines) * line_h // 2
-    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    od.rounded_rectangle([60, 70, W - 60, 82], radius=6, fill=(255, 255, 255, 80))
-    od.rounded_rectangle([40, cy - 50, W - 40, cy + len(lines) * line_h + 30], radius=48, fill=(0, 0, 0, 110))
-    img = Image.alpha_composite(bg, ov)
+    """静止画1枚(背景つき)。`still` コマンドと `--simple` モード用。動画の通常モードは重ね合わせを ffmpeg で行う。"""
+    bg = (bg_cache or {}).get(scene)
+    if bg is None:
+        bg = background_image(scene, photo)
+        if photo is not None:
+            bg = Image.blend(bg, Image.new("RGB", bg.size, (0, 0, 0)), DARKEN)
+        bg = bg.convert("RGBA")
+        if bg_cache is not None:
+            bg_cache[scene] = bg
+    img = Image.alpha_composite(bg, render_base_overlay(video_title, credit, font_path))
+    img = Image.alpha_composite(img, render_scene_card(scene, scene_count, scene_title, font_path))
+    img = Image.alpha_composite(img, render_caption_overlay(caption, font_path))
     d = ImageDraw.Draw(img)
-
-    # 上: 進行バー
     d.rounded_rectangle([60, 70, 60 + max(12, int((W - 120) * progress)), 82], radius=6, fill=(255, 255, 255, 255))
-
-    # 動画タイトル(小)
-    f_small = load_font(40, 500, font_path)
-    t_lines = wrap(video_title, f_small, W - 160)[:2]
-    y = 120
-    for ln in t_lines:
-        _centered(d, y, ln, f_small, (255, 255, 255, 220))
-        y += 56
-
-    # 場面タイトル(ピル)
-    if scene_title:
-        f_pill = load_font(56, 800, font_path)
-        tw = d.textlength(scene_title, font=f_pill)
-        x0 = (W - tw) / 2 - 44
-        d.rounded_rectangle([x0, 330, x0 + tw + 88, 330 + 110], radius=55, fill=(255, 255, 255, 235))
-        d.text((x0 + 44, 330 + 20), scene_title, font=f_pill, fill=PALETTES[scene % len(PALETTES)][0])
-        _centered(d, H - 130, f"{scene + 1} / {scene_count}", f_small, (255, 255, 255, 200))
-
-    # 字幕(中央、縁取り付き)
-    y = cy
-    for ln in lines:
-        _centered(d, y, ln, f_cap, (255, 255, 255, 255), stroke=6, stroke_fill=(20, 20, 40, 255))
-        y += line_h
-
-    # 下: クレジット
-    if credit:
-        f_credit = load_font(38, 500, font_path)
-        _centered(d, H - 200, credit, f_credit, (255, 255, 255, 230))
     return img.convert("RGB")

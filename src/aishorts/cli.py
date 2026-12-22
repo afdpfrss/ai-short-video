@@ -29,8 +29,8 @@ def cmd_check(args) -> int:
 def cmd_build(args) -> int:
     script = load_script(args.script)
     out = args.output or Path("out") / (Path(args.script).stem + ".mp4")
-    res = build_video(script, out, voice=not args.no_voice, engine_url=args.engine_url, keep_dir=args.keep_dir)
-    print(f"完成: {res['path']}({res['duration']:.1f} 秒、字幕 {res['captions']} 枚、{'音声あり' if res['voice'] else '字幕のみ'})")
+    res = build_video(script, out, voice=not args.no_voice, engine_url=args.engine_url, keep_dir=args.keep_dir, simple=args.simple)
+    print(f"完成: {res['path']}({res['duration']:.1f} 秒、字幕 {res['captions']} 枚、{'音声あり' if res['voice'] else '字幕のみ'}、{'静止画' if res['mode'] == 'simple' else '動きあり'})")
     return 0
 
 
@@ -42,7 +42,7 @@ def cmd_still(args) -> int:
     img = render_frame(
         scene=c.scene, scene_count=len(script.scenes), scene_title=script.scenes[c.scene].title,
         caption=c.text, video_title=script.title, progress=(c.end) / total,
-        credit=None if args.no_voice else script.voice.credit_text(),
+        credit=None if args.no_voice else script.voice.credit_text(), photo=script.scenes[c.scene].image,
     )
     img.save(args.output)
     print(f"保存: {args.output}")
@@ -62,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output")
     p.add_argument("--no-voice", action="store_true", help="音声なし(字幕のみ)で作る")
     p.add_argument("--engine-url", default=DEFAULT_URL)
+    p.add_argument("--simple", action="store_true", help="動きなし(字幕ごとの静止画をつなぐだけ。速い)")
     p.add_argument("--keep-dir", help="中間ファイル(フレーム画像・音声)を残すフォルダ")
     p.set_defaults(func=cmd_build)
 
