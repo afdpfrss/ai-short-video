@@ -1,0 +1,23 @@
+[project]
+name = "aishorts"
+version = "0.1.0"
+description = "台本(YAML/JSON)から縦型ショート動画(1080x1920)を自動で組み立てる CLI"
+requires-python = ">=3.10"
+dependencies = ["Pillow>=10", "PyYAML>=6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+aishorts = "aishorts.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
