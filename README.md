@@ -104,7 +104,7 @@ pytest -q     # 47 件
 
 ## ライセンス・クレジット
 
-- コード: MIT(`LICENSE`、著作者 Suno12)
+- コード: 閲覧のみ・無断利用禁止(`LICENSE`、著作者 Suno12)
 - 音声: [VOICEVOX](https://voicevox.hiroshiba.jp/)(VOICEVOX ENGINE は LGPL v3 / 別ライセンスあり)。動画内に **「VOICEVOX:ずんだもん」** のクレジットを表示しています。音声を使った動画を公開するときは、各キャラクターの利用規約を確認し、クレジット表記をしてください。
 - フォント: [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP)(SIL Open Font License 1.1。`fonts/OFL.txt`)。フォント本体はリポジトリに含めず、`scripts/download_font.sh` で取得します。
 - 写真: [Pexels](https://www.pexels.com/)(Pexels License・商用無料)。撮影者と写真ページは [CREDITS.md](CREDITS.md)。BGM は使っていません。写真なしの場面はプログラムで描いたグラデーションです。
